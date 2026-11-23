@@ -8,6 +8,7 @@ import os
 
 aparser = ArgumentParser(description='Simple and fast computetion of a spectrum from a 1D atmospheric model')
 aparser.add_argument("linelist", type=str, help='Path to the line list in Kurucz format')
+aparser.add_argument("--wavelength", type=str, help='Path to the wavelength grid file')
 aparser.add_argument("--mu", type=float, default=1.0, help="mu angle for which to compute the spectrum")
 aparser.add_argument("--vmac", type=float, default=0, help="Macro-turbulent broadening in km/s")
 aparser.add_argument("--inputs", action="store_true", default=False, help="Flag for using existing RH input files")
@@ -30,7 +31,7 @@ if args.norm:
 atmosphere.line_list = args.linelist
 _, lines = globin.atoms.read_RLK_lines(args.linelist)
 lmin = lines[0].lam0 - 0.10
-lmax = lines[-1].lam0 + 0.05
+lmax = lines[-1].lam0 + 0.10
 
 Icont = 1
 if args.of:
@@ -50,7 +51,10 @@ if not args.inputs:
         keys["OPACITY_FUDGE"] = f"{PYRH_PATH}/rh/Atmos/opacity_fudge.input"
     atmosphere.create_input_files(keys=keys)
 
-wavelength = globin.utils.compute_wavelength_grid(lmin, lmax, dlam=1e-3, unit="nm")
+if args.wavelength:
+    wavelength = np.loadtxt(args.wavelength)
+else:
+    wavelength = globin.utils.compute_wavelength_grid(lmin, lmax, dlam=1e-5, unit="nm")
 atmosphere.set_wavelength_grid(wavelength)
 
 spec = globin.inversion.synthesize(atmosphere)
