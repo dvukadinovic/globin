@@ -94,6 +94,9 @@ def main(line_list, save_path, wavelength_path, atmos_path, continuum_wavelength
 	complete = atmos.spectrum.spec/Ic
 	Ic_norm = complete[:,:,continuum_idw,0]
 
+	spectra = np.zeros((Nlines+1, nx, ny, len(wavelength)))
+	spectra[0] = complete[...,0]
+
 	# plt.plot(wavelength, complete[0,0,:,0])
 	# plt.show()
 	# asda
@@ -117,6 +120,7 @@ def main(line_list, save_path, wavelength_path, atmos_path, continuum_wavelength
 
 		incomplete = atmos.compute_spectra()
 		incomplete = atmos.spectrum.spec/Ic
+		spectra[idl+1] = incomplete[...,0]
 
 		diff = incomplete - complete
 
@@ -173,12 +177,14 @@ def main(line_list, save_path, wavelength_path, atmos_path, continuum_wavelength
 		text.insert(idl, line)
 
 	if nx==1 and ny==1:
-		np.savetxt(save_path, np.vstack((lam0[:,0,0], A[:,0,0], D[:,0,0], incomplete_line_strength[:,0,0], complete_line_strength[:,0,0], eta[:,0,0], chi2[:,0,0])).T, 
-			fmt="%5.4f %5.4e %5.4e %5.4e %5.4e %6.1f %5.4e %5.4e",
-			header="  lam0      A          D        Incom      Comp    abs(Incom)/Comp[%]     RMS   chi2")
+		np.savetxt(save_path, np.vstack((lam0[:,0,0], A[:,0,0], D[:,0,0], incomplete_line_strength[:,0,0], complete_line_strength[:,0,0], eta[:,0,0], chi2[:,0,0,0])).T, 
+			fmt="%5.4f %5.4e %5.4e %5.4e %5.4e %6.1f %5.4e",
+			header="  lam0      A          D        Incom      Comp    abs(Incom)/Comp[%]     chi2")
 	else:
 		np.savez(save_path, lam0=lam0, A=A, D=D, incomplete_line_strength=incomplete_line_strength, 
 			complete_line_strength=complete_line_strength, eta=eta, chi2=chi2)
+
+	np.savez(f"spectra.{args.line_list.split('/')[-1]}.npz", wave=wave, spectra=spectra)
 
 if __name__=="__main__":
 	aparser = ArgumentParser(description="Computing the line blending factor for a line list")
