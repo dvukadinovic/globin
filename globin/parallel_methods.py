@@ -196,3 +196,18 @@ def _compute_spectra_sequential(args):
 
     # return spec.T
     return spec
+
+def _get_ne_from_nH(args):
+    global_pars, scale, temperature, nH = args
+    ne = pyrh.get_ne_from_nH(global_pars["cwd"], global_pars["atm_scale"], scale, temperature, nH)
+
+    return ne
+
+def _get_scales(args):
+    global_pars, scale, atmosphere = args
+    tau, height, cmass = pyrh.get_scales(global_pars["cwd"],
+                                        global_pars["atm_scale"], scale,
+                                        atmosphere,
+                                        global_pars["referent_wavelength"])
+    
+    return tau, height, cmass

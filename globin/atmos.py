@@ -42,6 +42,8 @@ from .atoms import read_RLK_lines
 from .parallel_methods import _makeHSE
 from .parallel_methods import _build_from_nodes
 from .parallel_methods import _compute_spectra_sequential
+from .parallel_methods import _get_ne_from_nH
+from .parallel_methods import _get_scales
 
 class MinMax(object):
 	"""
@@ -1312,7 +1314,42 @@ class Atmosphere(object):
 		totalAbundance = np.sum(10**(abundances-12))
 		self.pg = (nH*totalAbundance + ne) * K_BOLTZMAN * self.data[...,1,:] * 10 # [dyn/cm2]
 
-	def get_ne_from_nH(self, scale="tau"):
+	def prepare_ne_from_nH_arguments(self):
+		Natmos = self.nx*self.ny
+
+		global_arg = {"cwd"       : self.cwd,
+				 	   "atm_scale" : self.scale_id,
+					}
+		
+		scale = self.data[:,:,0].reshape(Natmos, self.nz, order="C")
+		temp = self.data[:,:,1].reshape(Natmos, self.nz, order="C")
+		# ne = self.data[:,:,2].reshape(Natmos, self.nz, order="C")
+		nHtot = self.data[:,:,8].reshape(Natmos, self.nz, order="C")
+		
+		return list(zip([global_arg]*Natmos, scale, temp, nHtot))
+
+	def get_ne_from_nH(self, pool=None):
+		args = self.prepare_ne_from_nH_arguments()
+
+		if self.nx*self.ny==1:
+			results = list(map(_get_ne_from_nH, args))
+		else:
+			if pool is None:
+				with mp.Pool(self.n_thread) as pool:
+					results = pool.map(func=_get_ne_from_nH, iterable=args)#, chunksize=self.chunk_size)
+				pool = None
+			else:
+				results = pool.map(_get_ne_from_nH, args)
+
+		self.data[self.idx_meshgrid,self.idy_meshgrid,2] = np.array(results)
+
+		# get ne also for the 2nd atmospheric model
+		if self.sl_atmos is not None:
+			if self.stray_mode==3:
+				flag = None
+			self.sl_atmos.get_ne_from_nH(flag, pool=pool)
+
+		return 
 		"""
 		Compute the electron concentration using RH from temperature and 
 		total hydrogen density.
@@ -1343,34 +1380,39 @@ class Atmosphere(object):
 		del self.scale_type
 		del self.scale
 
-	def _get_ne_from_nH(self, args):
-		idx, idy = args
+	def prepare_get_scales_arguments(self, referent_wavelength):
+		Natmos = self.nx*self.ny
 
-		pyrh.get_ne_from_nH(self.cwd, self.scale_type, self.scale[idx,idy], self.data[idx,idy])
+		global_arg = {"cwd"       : self.cwd,
+				 	  "atm_scale" : self.scale_id,
+					  "referent_wavelength" : referent_wavelength
+					}
+		
+		scale = self.data[:,:,0].reshape(Natmos, self.nz, order="C")
+		atmosphere = self.data.reshape(Natmos, self.npar, self.nz, order="C")
+		
+		return list(zip([global_arg]*Natmos, scale, atmosphere))
 
-		return self.data[idx,idy,2]
+	def get_scales(self, referent_wavelength, pool=None):
+		args = self.prepare_get_scales_arguments(referent_wavelength)
 
-	def get_scales(self, referent_wavelength):
-		tau = np.empty((self.nx, self.ny, self.nz))
-		height = np.empty((self.nx, self.ny, self.nz))
-		cmass = np.empty((self.nx, self.ny, self.nz))
+		if self.nx*self.ny==1:
+			results = list(map(_get_scales, args))
+		else:
+			if pool is None:
+				with mp.Pool(self.n_thread) as pool:
+					results = pool.map(func=_get_scales, iterable=args)#, chunksize=self.chunk_size)
+				pool = None
+			else:
+				results = pool.map(_get_scales, args)
 
-		for idx in range(self.nx):
-			for idy in range(self.ny):
-				tau[idx,idy], height[idx,idy], cmass[idx,idy] = pyrh.get_scales(self.cwd,
-																				self.scale_id, self.data[idx,idy,0],
-																				self.data[idx,idy],
-																				referent_wavelength)
+		results = np.array(results)
 
-		if self.scale_id==0:
-			tau = 10**self.data[:,:,0]
-		if self.scale_id==1:
-			cmass = 10**self.data[:,:,0]
-		if self.scale_id==2:
-			height = self.data[:,:,0]*1e3
+		logtau = np.log10(results[:,0]).reshape(self.nx, self.ny, self.nz)
+		height = results[:,1].reshape(self.nx, self.ny, self.nz) / 1e3 # [km]
+		logcmass = np.log10(results[:,2]).reshape(self.nx, self.ny, self.nz)
 
-		return np.log10(tau), height/1e3, np.log10(cmass)
-		# return tau, height, cmass
+		return logtau, height, logcmass
 
 	def interpolate_atmosphere(self, z_new, ref_atm):
 		"""
